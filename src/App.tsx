@@ -159,9 +159,11 @@ const hovedkonto =
   ) ?? brukerKontoer[0];
 
 const totalTilgjengelig = hovedkonto?.saldo ?? 0;
-  return (
+const selectedMonth = '2026-10';
+
+return (
     <div className="min-h-screen flex flex-col bg-[#f8fafc] text-slate-800">
-      
+
       {/* 1. Navbar */}
       <Navbar
         activeTab={activeTab}
@@ -193,7 +195,7 @@ const totalTilgjengelig = hovedkonto?.saldo ?? 0;
             kontoer={brukerKontoer}
             transaksjoner={brukerTransaksjoner}
             sparemaal={brukerSparemaal}
-
+            selectedMonth={selectedMonth}
             isEmptyMode={isEmptyMode}
             setIsEmptyMode={setIsEmptyMode}
             onOpenNewTransaction={() => setIsNewTxnModalOpen(true)}

@@ -18,6 +18,7 @@ interface IndexOverviewProps {
   onOpenNewTransaction: () => void;
   onDeleteTransaction: (id: number) => void;
   onNavigateTab: (tab: string) => void;
+  selectedMonth: string; // YYYY-MM
 }
 export const IndexOverview: React.FC<IndexOverviewProps> = ({
   kontoer,
@@ -25,19 +26,24 @@ export const IndexOverview: React.FC<IndexOverviewProps> = ({
   sparemaal,
   isEmptyMode,
   onOpenNewTransaction,
-  onDeleteTransaction
+  onDeleteTransaction,
+  selectedMonth,
 }) => {
   // Regn ut nøkkeltall
   const hovedkonto = kontoer.find(k => k.kontonavn.toLowerCase().includes('bruks') || k.kontotype === 'Brukskonto') || kontoer[0];
   const totalTilgjengelig = hovedkonto ? hovedkonto.saldo : 0;
 
-  const totalInntekt = transaksjoner
-    .filter(t => t.kategoriType === 'inntekt')
-    .reduce((acc, t) => acc + t.belop, 0);
+const maanedensTransaksjoner = transaksjoner.filter(
+  (t) => t.dato.startsWith(`${selectedMonth}-`)
+);
 
-  const totalUtgift = transaksjoner
-    .filter(t => t.kategoriType === 'utgift')
-    .reduce((acc, t) => acc + t.belop, 0);
+const totalInntekt = maanedensTransaksjoner
+  .filter((t) => t.kategoriType === 'inntekt')
+  .reduce((sum, t) => sum + t.belop, 0);
+
+const totalUtgift = maanedensTransaksjoner
+  .filter((t) => t.kategoriType === 'utgift')
+  .reduce((sum, t) => sum + t.belop, 0);
   const totalSparemålOppspart = sparemaal.reduce((acc, g) => acc + g.oppspart_belop, 0);
   return (
     <div className="space-y-6">
