@@ -1,8 +1,8 @@
 # Testlogg – SaldoFlow
 
-Skriv resultat først når testen faktisk er gjennomført.
+Registrer resultat først når testen faktisk er gjennomført.
 Status: Ikke startet / Bestått / Feilet.
-Ved feil: noter hva som skjedde og hvem som følger opp.
+Ved feil: beskriv hva som skjedde, og hvem som følger opp.
 
 ## Allerede kontrollert – Tetiana
 
@@ -19,6 +19,12 @@ Ved feil: noter hva som skjedde og hvem som følger opp.
 
 | ID | Ansvar | Test | Forventet resultat | Status | Merknad |
 |---|---|---|---|---|---|
+| APP-04 | Tetiana | Opprett en utgift med gyldig beløp, dato, kategori og konto | Transaksjonen vises i listen | Ikke startet | Bruker foreløpig lokale data. |
+| APP-05 | Tetiana | Prøv beløp `0`, negativt beløp og tekst | Skjemaet avviser alle tre | Ikke startet | |
+| APP-06 | Tetiana | Bytt fra utgift til inntekt | Kategori må velges på nytt, og bare inntektskategorier vises | Ikke startet | |
+| APP-07 | Tetiana | Åpne skjemaet for en bruker uten konto | Transaksjonen kan ikke lagres | Ikke startet | |
+| APP-08 | Tetiana | Åpne skjemaet på smal/lav skjerm | Feltene og «Lagre»-knappen er tilgjengelige | Ikke startet | |
+| APP-09 | Tetiana | Skriv inn beløp, lukk skjemaet og åpne det etter brukerbytte | Beløpsfeltet er tomt ved ny åpning | Bestått | Beløpet ble nullstilt etter retting og ny test. |
 | DB-01 | Mathias/Emilie | Kjør SQL-skriptet i en tom database | Tabeller og eksempeldata opprettes uten feil | Ikke startet | |
 | DB-02 | Emilie | Prøv å lagre ugyldig beløp og ugyldig fremmednøkkel | Databasen avviser ugyldige data | Ikke startet | |
 | DB-03 | Mathias | Test saldo ved INSERT og DELETE | Saldo endres riktig og går tilbake ved sletting | Ikke startet | Bare hvis trigger implementeres. |
@@ -30,6 +36,8 @@ Ved feil: noter hva som skjedde og hvem som følger opp.
 
 ## Feil og utfordringer
 
+Registrer bare feil som er observert. Marker «Løst?» som «Ja» først etter at feilen er rettet og testet på nytt.
+
 | Dato | Test-ID | Hva skjedde? | Hvem følger opp? | Løst? |
 |---|---|---|---|---|
-| YYYY-MM-DD | APP-01 | Beskriv feilen kort | Navn | Nei |
+| 2026-10-15 | APP-09 | Beløpet ble stående i skjemaet etter at jeg lukket det og byttet bruker. Konto og kategori viste «Velg …». | Tetiana | Ja |

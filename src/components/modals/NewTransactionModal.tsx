@@ -32,6 +32,12 @@ export function NewTransactionModal({
   );
 
   function closeModal() {
+    setTxnType('utgift');
+    setKontoId(null);
+    setKategoriId(null);
+    setBelop('');
+    setBeskrivelse('');
+    setDato(new Date().toLocaleDateString('sv-SE'));
     setError('');
     onClose();
   }
@@ -51,6 +57,10 @@ export function NewTransactionModal({
 
     if (!normalizedBelop || !Number.isFinite(parsedBelop) || parsedBelop <= 0) {
       setError('Oppgi et gyldig beløp over 0 kr.');
+      return;
+    }
+    if (!/^\d+(\.\d{1,2})?$/.test(normalizedBelop)) {
+      setError('Beløpet kan ha maks to desimaler.');
       return;
     }
 
@@ -90,10 +100,6 @@ export function NewTransactionModal({
       beskrivelse: beskrivelse.trim(),
     });
 
-    setBelop('');
-    setBeskrivelse('');
-    setKontoId(null);
-    setKategoriId(null);
     closeModal();
   }
 
