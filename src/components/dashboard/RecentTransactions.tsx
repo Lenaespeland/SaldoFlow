@@ -43,9 +43,8 @@ export const RecentTransactions: React.FC<RecentTransactionsProps> = ({
       {/* Header and Controls */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-100">
         <div>
-          <h3 className="text-base font-bold text-slate-900">Transaksjoner</h3>
           <p className="text-xs text-slate-500">
-            Oversikt over registrerte inntekter og utgifter <code className="bg-slate-100 px-1 py-0.5 rounded text-teal-700 font-mono">transaksjon</code>
+            Oversikt over registrerte inntekter og utgifter
           </p>
         </div>
 
@@ -110,7 +109,7 @@ export const RecentTransactions: React.FC<RecentTransactionsProps> = ({
           </div>
           <h4 className="mt-3 text-sm font-semibold text-slate-800">Ingen transaksjoner registrert</h4>
           <p className="mt-1 text-xs text-slate-400 max-w-sm mx-auto">
-            Trykk på knappen nedenfor for å legge inn en utgift eller inntekt i databasen.
+            Trykk på knappen nedenfor for å legge til en utgift eller inntekt.
           </p>
           <button
             onClick={onOpenNewTransaction}

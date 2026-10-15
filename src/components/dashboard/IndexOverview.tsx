@@ -56,7 +56,6 @@ export const IndexOverview: React.FC<IndexOverviewProps> = ({
       onOpenNewTransaction={onOpenNewTransaction}
       isEmpty={isEmptyMode}
     />
-
     </div>
   );
 };
