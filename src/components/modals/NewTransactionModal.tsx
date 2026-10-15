@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { X, Check, Database, Sparkles } from 'lucide-react';
-import { Konto, Kategori, Transaksjon } from '../../types/database';
+import { useState, type FormEvent } from 'react';
+import { Check, X } from 'lucide-react';
+import type { Kategori, Konto, Transaksjon } from '../../types/database';
 
 interface NewTransactionModalProps {
   isOpen: boolean;
@@ -10,243 +10,305 @@ interface NewTransactionModalProps {
   kategorier: Kategori[];
 }
 
-export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
+export function NewTransactionModal({
   isOpen,
   onClose,
   onSave,
   kontoer,
-  kategorier
-}) => {
+  kategorier,
+}: NewTransactionModalProps) {
   const [txnType, setTxnType] = useState<'utgift' | 'inntekt'>('utgift');
-  const [kontoId, setKontoId] = useState<number>(kontoer[0]?.konto_id || 1);
-  const [kategoriId, setKategoriId] = useState<number>(
-    kategorier.find(k => k.type === 'utgift')?.kategori_id || 2
+  const [kontoId, setKontoId] = useState<number | null>(null);
+  const [kategoriId, setKategoriId] = useState<number | null>(null);
+  const [belop, setBelop] = useState('');
+  const [beskrivelse, setBeskrivelse] = useState('');
+  const [dato, setDato] = useState(
+    () => new Date().toLocaleDateString('sv-SE')
   );
-  const [belop, setBelop] = useState<string>('');
-  const [beskrivelse, setBeskrivelse] = useState<string>('');
-  const [dato, setDato] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [showSqlPreview, setShowSqlPreview] = useState(true);
+  const [error, setError] = useState('');
 
-  if (!isOpen) return null;
+  const filteredKategorier = kategorier.filter(
+    (kategori) => kategori.type === txnType
+  );
 
-  const filteredKategorier = kategorier.filter(k => k.type === txnType);
+  function closeModal() {
+    setError('');
+    onClose();
+  }
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsedBelop = parseFloat(belop.replace(',', '.'));
-    if (isNaN(parsedBelop) || parsedBelop <= 0) {
-      alert('Vennligst oppgi et gyldig beløp over 0 kr');
+  function changeType(type: 'utgift' | 'inntekt') {
+    setTxnType(type);
+    setKategoriId(null);
+    setError('');
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+
+    const normalizedBelop = belop.trim().replace(',', '.');
+    const parsedBelop = Number(normalizedBelop);
+
+    if (!normalizedBelop || !Number.isFinite(parsedBelop) || parsedBelop <= 0) {
+      setError('Oppgi et gyldig beløp over 0 kr.');
       return;
     }
+
+    if (!dato || !/^\d{4}-\d{2}-\d{2}$/.test(dato)) {
+      setError('Velg en gyldig dato.');
+      return;
+    }
+
     if (!beskrivelse.trim()) {
-      alert('Vennligst oppgi en beskrivelse av transaksjonen');
+      setError('Oppgi en beskrivelse.');
+      return;
+    }
+
+    const valgtKonto = kontoer.find(
+      (konto) => konto.konto_id === kontoId
+    );
+
+    if (!valgtKonto) {
+      setError('Velg en konto for denne brukeren.');
+      return;
+    }
+
+    const valgtKategori = filteredKategorier.find(
+      (kategori) => kategori.kategori_id === kategoriId
+    );
+
+    if (!valgtKategori) {
+      setError('Velg en kategori som passer til valgt type.');
       return;
     }
 
     onSave({
-      konto_id: Number(kontoId),
-      kategori_id: Number(kategoriId),
+      konto_id: valgtKonto.konto_id,
+      kategori_id: valgtKategori.kategori_id,
       belop: parsedBelop,
       dato,
       beskrivelse: beskrivelse.trim(),
     });
 
-    // Reset form
     setBelop('');
     setBeskrivelse('');
-    onClose();
-  };
+    setKontoId(null);
+    setKategoriId(null);
+    closeModal();
+  }
 
-  const parsedBelopDisplay = parseFloat(belop.replace(',', '.')) || 0;
-  const sqlPreview = `INSERT INTO transaksjon (konto_id, kategori_id, belop, dato, beskrivelse)
-VALUES (${kontoId}, ${kategoriId}, ${parsedBelopDisplay.toFixed(2)}, '${dato}', '${beskrivelse.replace(/'/g, "''") || 'Beskrivelse'}');`;
+  if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div 
-        className="w-full max-w-lg rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10 overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-transaction-title"
+        className="max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 bg-slate-50/50">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-600 text-white shadow-xs">
-              <Sparkles className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Registrer ny transaksjon</h2>
-              <p className="text-xs text-slate-500">Oppretting mot tabellen <span className="font-mono text-teal-700">transaksjon</span></p>
-            </div>
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <div>
+            <h2
+              id="new-transaction-title"
+              className="font-bold text-slate-900"
+            >
+              Ny transaksjon
+            </h2>
+            <p className="text-xs text-slate-500">
+              Registrer en inntekt eller utgift
+            </p>
           </div>
+
           <button
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+            type="button"
+            onClick={closeModal}
+            aria-label="Lukk"
+            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          
-          {/* Type Selector (Utgift vs Inntekt) */}
-          <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+        <form onSubmit={handleSubmit} className="space-y-4 p-5">
+          <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
             <button
               type="button"
-              onClick={() => {
-                setTxnType('utgift');
-                const firstUtgift = kategorier.find(k => k.type === 'utgift');
-                if (firstUtgift) setKategoriId(firstUtgift.kategori_id);
-              }}
-              className={`py-2 text-xs font-semibold rounded-lg transition-all ${
+              onClick={() => changeType('utgift')}
+              aria-pressed={txnType === 'utgift'}
+              className={`rounded-lg py-2 text-sm font-semibold ${
                 txnType === 'utgift'
-                  ? 'bg-white text-rose-600 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-rose-700'
+                  : 'text-slate-600'
               }`}
             >
-              Utgift (-)
+              Utgift
             </button>
+
             <button
               type="button"
-              onClick={() => {
-                setTxnType('inntekt');
-                const firstInntekt = kategorier.find(k => k.type === 'inntekt');
-                if (firstInntekt) setKategoriId(firstInntekt.kategori_id);
-              }}
-              className={`py-2 text-xs font-semibold rounded-lg transition-all ${
+              onClick={() => changeType('inntekt')}
+              aria-pressed={txnType === 'inntekt'}
+              className={`rounded-lg py-2 text-sm font-semibold ${
                 txnType === 'inntekt'
-                  ? 'bg-white text-emerald-600 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-emerald-700'
+                  : 'text-slate-600'
               }`}
             >
-              Inntekt (+)
+              Inntekt
             </button>
           </div>
 
-          {/* Beløp & Dato */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Beløp (NOK) *
+              <label
+                htmlFor="tx-belop"
+                className="mb-1 block text-sm font-medium"
+              >
+                Beløp (kr)
               </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  required
-                  placeholder="349.00"
-                  value={belop}
-                  onChange={(e) => setBelop(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono text-slate-900 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                />
-                <span className="absolute right-3 top-2 text-xs font-semibold text-slate-400">kr</span>
-              </div>
+              <input
+                id="tx-belop"
+                type="text"
+                inputMode="decimal"
+                required
+                value={belop}
+                onChange={(event) => setBelop(event.target.value)}
+                placeholder="349,00"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Dato (dato) *
+              <label
+                htmlFor="tx-dato"
+                className="mb-1 block text-sm font-medium"
+              >
+                Dato
               </label>
               <input
+                id="tx-dato"
                 type="date"
                 required
                 value={dato}
-                onChange={(e) => setDato(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                onChange={(event) => setDato(event.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
               />
             </div>
           </div>
 
-          {/* Beskrivelse */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Beskrivelse (beskrivelse) *
+            <label
+              htmlFor="tx-beskrivelse"
+              className="mb-1 block text-sm font-medium"
+            >
+              Beskrivelse
             </label>
             <input
+              id="tx-beskrivelse"
               type="text"
               required
-              placeholder="F.eks. Middag på restaurant, Ukeshandel, Pensum..."
               value={beskrivelse}
-              onChange={(e) => setBeskrivelse(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              onChange={(event) => setBeskrivelse(event.target.value)}
+              placeholder="F.eks. Ukeshandel"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
             />
           </div>
 
-          {/* Kategori & Konto */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Kategori (kategori_id) *
+              <label
+                htmlFor="tx-kategori"
+                className="mb-1 block text-sm font-medium"
+              >
+                Kategori
               </label>
               <select
-                value={kategoriId}
-                onChange={(e) => setKategoriId(Number(e.target.value))}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                id="tx-kategori"
+                required
+                value={kategoriId ?? ''}
+                onChange={(event) =>
+                  setKategoriId(
+                    event.target.value
+                      ? Number(event.target.value)
+                      : null
+                  )
+                }
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
               >
-                {filteredKategorier.map((k) => (
-                  <option key={k.kategori_id} value={k.kategori_id}>
-                    {k.navn}
+                <option value="">Velg kategori</option>
+                {filteredKategorier.map((kategori) => (
+                  <option
+                    key={kategori.kategori_id}
+                    value={kategori.kategori_id}
+                  >
+                    {kategori.navn}
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Konto (konto_id) *
+              <label
+                htmlFor="tx-konto"
+                className="mb-1 block text-sm font-medium"
+              >
+                Konto
               </label>
               <select
-                value={kontoId}
-                onChange={(e) => setKontoId(Number(e.target.value))}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                id="tx-konto"
+                required
+                value={kontoId ?? ''}
+                onChange={(event) =>
+                  setKontoId(
+                    event.target.value
+                      ? Number(event.target.value)
+                      : null
+                  )
+                }
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
               >
-                {kontoer.map((acc) => (
-                  <option key={acc.konto_id} value={acc.konto_id}>
-                    {acc.kontonavn} ({acc.kontotype})
+                <option value="">Velg konto</option>
+                {kontoer.map((konto) => (
+                  <option
+                    key={konto.konto_id}
+                    value={konto.konto_id}
+                  >
+                    {konto.kontonavn} ({konto.kontotype})
                   </option>
                 ))}
               </select>
             </div>
           </div>
 
-          {/* SQL Preview Toggle & Box */}
-          <div className="pt-2">
-            <button
-              type="button"
-              onClick={() => setShowSqlPreview(!showSqlPreview)}
-              className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 hover:text-teal-700"
+          {error && (
+            <p
+              role="alert"
+              className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700"
             >
-              <Database className="h-3 w-3" />
-              <span>{showSqlPreview ? 'Skjul SQL-spørring (DAT2000)' : 'Vis tilhørende SQL INSERT-spørring'}</span>
-            </button>
+              {error}
+            </p>
+          )}
 
-            {showSqlPreview && (
-              <div className="mt-2 rounded-xl bg-slate-900 p-3 text-[11px] font-mono text-teal-300 overflow-x-auto shadow-inner border border-slate-800">
-                <span className="text-slate-400 select-none">-- SQL som utføres i PostgreSQL:</span>
-                <pre className="mt-1 whitespace-pre-wrap">{sqlPreview}</pre>
-              </div>
-            )}
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+              onClick={closeModal}
+              className="rounded-lg px-4 py-2 text-sm text-slate-600 hover:bg-slate-100"
             >
               Avbryt
             </button>
+
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-teal-700 transition-colors"
+              className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700"
             >
               <Check className="h-4 w-4" />
-              <span>Lagre transaksjon</span>
+              Lagre
             </button>
           </div>
-
         </form>
       </div>
     </div>
   );
-};
+}
