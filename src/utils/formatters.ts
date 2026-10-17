@@ -2,11 +2,14 @@
  * Formateringsfunksjoner for SaldoFlow iht. norsk standard og prosjektdokumentasjon
  */
 
-export function formatCurrency(amount: number, includeDecimals = false): string {
+export function formatCurrency(amount: number, includeDecimals?: boolean): string {
+  const showDecimals =
+    includeDecimals ?? Math.abs(Math.round(amount * 100) % 100) !== 0;
+
   const formatted = new Intl.NumberFormat('no-NO', {
     style: 'decimal',
-    minimumFractionDigits: includeDecimals ? 2 : 0,
-    maximumFractionDigits: includeDecimals ? 2 : 0,
+    minimumFractionDigits: showDecimals ? 2 : 0,
+    maximumFractionDigits: showDecimals ? 2 : 0,
   }).format(amount);
 
   return `${formatted} kr`;

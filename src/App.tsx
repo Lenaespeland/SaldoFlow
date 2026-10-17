@@ -45,6 +45,7 @@ export function App() {
   const enrichedTransaksjoner: EnrichedTransaksjon[] = transaksjoner.map((t) => {
     const kat = kategorier.find((k) => k.kategori_id === t.kategori_id);
     const acc = kontoer.find((k) => k.konto_id === t.konto_id);
+
     return {
       ...t,
       kategoriNavn: kat?.navn,
@@ -131,12 +132,38 @@ export function App() {
     setCurrentBruker(bruker);
   };
 
-  const hovedkonto = kontoer.find((k) => k.kontonavn.toLowerCase().includes('bruks')) || kontoer[0];
-  const totalTilgjengelig = hovedkonto ? hovedkonto.saldo : 0;
 
-  return (
+
+  const brukerKontoer = kontoer.filter(
+    (konto) => konto.bruker_id === currentBruker.bruker_id
+  );
+
+  const brukerKontoIder = new Set(
+    brukerKontoer.map((konto) => konto.konto_id)
+  );
+
+  const brukerTransaksjoner = enrichedTransaksjoner.filter(
+    (transaksjon) => brukerKontoIder.has(transaksjon.konto_id)
+  );
+
+  const brukerBudsjetter = enrichedBudsjetter.filter(
+    (budsjett) => budsjett.bruker_id === currentBruker.bruker_id
+  );
+
+  const brukerSparemaal = sparemaal.filter(
+    (maal) => maal.bruker_id === currentBruker.bruker_id
+  );
+const hovedkonto =
+  brukerKontoer.find((konto) =>
+    konto.kontonavn.toLowerCase().includes('bruks')
+  ) ?? brukerKontoer[0];
+
+const totalTilgjengelig = hovedkonto?.saldo ?? 0;
+const selectedMonth = '2026-10';
+
+return (
     <div className="min-h-screen flex flex-col bg-[#f8fafc] text-slate-800">
-      
+
       {/* 1. Navbar */}
       <Navbar
         activeTab={activeTab}
@@ -165,9 +192,10 @@ export function App() {
         {activeTab === 'oversikt' && (
           <IndexOverview
             currentBruker={currentBruker}
-            kontoer={kontoer}
-            transaksjoner={enrichedTransaksjoner}
-            sparemaal={sparemaal}
+            kontoer={brukerKontoer}
+            transaksjoner={brukerTransaksjoner}
+            sparemaal={brukerSparemaal}
+            selectedMonth={selectedMonth}
             isEmptyMode={isEmptyMode}
             setIsEmptyMode={setIsEmptyMode}
             onOpenNewTransaction={() => setIsNewTxnModalOpen(true)}
@@ -179,7 +207,7 @@ export function App() {
         {/* Tab 2: Transaksjoner */}
         {activeTab === 'transaksjoner' && (
           <RecentTransactions
-            transactions={isEmptyMode ? [] : enrichedTransaksjoner}
+            transactions={isEmptyMode ? [] : brukerTransaksjoner}
             onDeleteTransaction={handleDeleteTransaction}
             onOpenNewTransaction={() => setIsNewTxnModalOpen(true)}
             isEmpty={isEmptyMode}
@@ -189,7 +217,7 @@ export function App() {
         {/* Tab 3: Budsjett */}
         {activeTab === 'budsjett' && (
           <BudgetView
-            budsjetter={isEmptyMode ? [] : enrichedBudsjetter}
+            budsjetter={isEmptyMode ? [] : brukerBudsjetter}
             isEmpty={isEmptyMode}
           />
         )}
@@ -197,7 +225,7 @@ export function App() {
         {/* Tab 4: Sparemål */}
         {activeTab === 'sparemaal' && (
           <SavingsView
-            sparemaal={isEmptyMode ? [] : sparemaal}
+            sparemaal={isEmptyMode ? [] : brukerSparemaal}
             isEmpty={isEmptyMode}
             onAddGoal={() => alert('Legge til sparemål: Kan kobles mot INSERT INTO sparemaal...')}
           />
@@ -206,7 +234,7 @@ export function App() {
         {/* Tab 5: Kontoer */}
         {activeTab === 'kontoer' && (
           <AccountsView
-            kontoer={isEmptyMode ? [] : kontoer}
+            kontoer={isEmptyMode ? [] : brukerKontoer}
             isEmpty={isEmptyMode}
           />
         )}
@@ -223,7 +251,7 @@ export function App() {
         isOpen={isNewTxnModalOpen}
         onClose={() => setIsNewTxnModalOpen(false)}
         onSave={handleCreateTransaction}
-        kontoer={kontoer}
+        kontoer={brukerKontoer}
         kategorier={kategorier}
       />
 

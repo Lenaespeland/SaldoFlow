@@ -43,9 +43,8 @@ export const RecentTransactions: React.FC<RecentTransactionsProps> = ({
       {/* Header and Controls */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-100">
         <div>
-          <h3 className="text-base font-bold text-slate-900">Transaksjoner</h3>
           <p className="text-xs text-slate-500">
-            CRUD-oversikt direkte koblet mot tabellen <code className="bg-slate-100 px-1 py-0.5 rounded text-teal-700 font-mono">transaksjon</code>
+            Oversikt over registrerte inntekter og utgifter
           </p>
         </div>
 
@@ -110,7 +109,7 @@ export const RecentTransactions: React.FC<RecentTransactionsProps> = ({
           </div>
           <h4 className="mt-3 text-sm font-semibold text-slate-800">Ingen transaksjoner registrert</h4>
           <p className="mt-1 text-xs text-slate-400 max-w-sm mx-auto">
-            Trykk på knappen nedenfor for å legge inn en utgift eller inntekt i databasen.
+            Trykk på knappen nedenfor for å legge til en utgift eller inntekt.
           </p>
           <button
             onClick={onOpenNewTransaction}
@@ -125,9 +124,58 @@ export const RecentTransactions: React.FC<RecentTransactionsProps> = ({
           Ingen transaksjoner matcher søket ditt.
         </div>
       ) : (
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full text-left text-xs sm:text-sm">
-            <thead>
+        <div className="mt-4">
+          {/* Mobilvisning */}
+          <div className="space-y-2 md:hidden">
+            {filtered.map((t) => {
+              const isInntekt = t.kategoriType === 'inntekt';
+
+              return (
+                <div
+                  key={t.transaksjon_id}
+                  className="rounded-xl border border-slate-200 p-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="break-words font-medium text-slate-900">
+                        {t.beskrivelse}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {formatDate(t.dato)} · {t.kategoriNavn ?? 'Uten kategori'}
+                      </p>
+                    </div>
+
+                    <span
+                      className={`shrink-0 font-mono text-sm font-semibold ${
+                        isInntekt ? 'text-emerald-600' : 'text-slate-900'
+                      }`}
+                    >
+                      {isInntekt ? '+' : '-'}{formatCurrency(t.belop)}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-xs text-slate-500">
+                      {t.kontoNavn ?? `Konto #${t.konto_id}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTransaction(t.transaksjon_id)}
+                      aria-label={`Slett transaksjon: ${t.beskrivelse}`}
+                      className="shrink-0 rounded-lg p-2 text-rose-700 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Eksisterende tabell: bare på større skjermer */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left text-xs sm:text-sm">
+              <thead>
               <tr className="border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 <th className="pb-3 pl-2">Dato</th>
                 <th className="pb-3">Beskrivelse</th>
@@ -203,8 +251,8 @@ export const RecentTransactions: React.FC<RecentTransactionsProps> = ({
             </tbody>
           </table>
         </div>
+      </div>
       )}
-
     </div>
   );
 };
