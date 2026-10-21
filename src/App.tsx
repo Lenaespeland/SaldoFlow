@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navbar } from './components/layout/Navbar';
 import { Header } from './components/layout/Header';
 import { IndexOverview } from './components/dashboard/IndexOverview';
@@ -8,15 +8,9 @@ import { SavingsView } from './components/dashboard/SavingsView';
 import { AccountsView } from './components/dashboard/AccountsView';
 import { DatabaseView } from './components/database/DatabaseView';
 import { NewTransactionModal } from './components/modals/NewTransactionModal';
+import { createTransaction, deleteTransaction, getInitialData } from './services/api';
 import { 
-  INITIAL_BRUKERE, 
-  INITIAL_KATEGORIER, 
-  INITIAL_KONTOER, 
-  INITIAL_TRANSAKSJONER, 
-  INITIAL_BUDSJETTER, 
-  INITIAL_SPAREMAAL 
-} from './services/mockData';
-import { 
+  Budsjett,
   Bruker, 
   Konto, 
   Kategori, 
@@ -29,17 +23,46 @@ import {
 export function App() {
   const [activeTab, setActiveTab] = useState<string>('oversikt');
   // Brukeren ba om: "index side som først er litt tom", så vi starter i tomt skall-modus!
-  const [isEmptyMode, setIsEmptyMode] = useState<boolean>(true);
+  const [isEmptyMode, setIsEmptyMode] = useState<boolean>(false);
   const [isNewTxnModalOpen, setIsNewTxnModalOpen] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // Database state
-  const [brukere] = useState<Bruker[]>(INITIAL_BRUKERE);
-  const [currentBruker, setCurrentBruker] = useState<Bruker>(INITIAL_BRUKERE[0]);
-  const [kategorier] = useState<Kategori[]>(INITIAL_KATEGORIER);
-  const [kontoer, setKontoer] = useState<Konto[]>(INITIAL_KONTOER);
-  const [transaksjoner, setTransaksjoner] = useState<Transaksjon[]>(INITIAL_TRANSAKSJONER);
-  const [budsjetter] = useState(INITIAL_BUDSJETTER);
-  const [sparemaal] = useState<Sparemaal[]>(INITIAL_SPAREMAAL);
+  const [brukere, setBrukere] = useState<Bruker[]>([]);
+  const [currentBruker, setCurrentBruker] = useState<Bruker | null>(null);
+  const [kategorier, setKategorier] = useState<Kategori[]>([]);
+  const [kontoer, setKontoer] = useState<Konto[]>([]);
+  const [transaksjoner, setTransaksjoner] = useState<Transaksjon[]>([]);
+  const [budsjetter, setBudsjetter] = useState<Budsjett[]>([]);
+  const [sparemaal, setSparemaal] = useState<Sparemaal[]>([]);
+
+  async function loadDatabaseData() {
+    setIsLoading(true);
+    setLoadError('');
+    try {
+      const data = await getInitialData();
+      setBrukere(data.brukere);
+      setKategorier(data.kategorier);
+      setKontoer(data.kontoer);
+      setTransaksjoner(data.transaksjoner);
+      setBudsjetter(data.budsjetter);
+      setSparemaal(data.sparemaal);
+      setCurrentBruker((current) =>
+        data.brukere.find((user) => user.bruker_id === current?.bruker_id)
+        ?? data.brukere[0]
+        ?? null
+      );
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Kunne ikke laste data fra databasen.');
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadDatabaseData();
+  }, []);
 
   // Enrich transaksjoner med kontonavn og kategorinavn
   const enrichedTransaksjoner: EnrichedTransaksjon[] = transaksjoner.map((t) => {
@@ -69,17 +92,10 @@ export function App() {
   });
 
   // Håndter opprettelse av ny transaksjon (Create CRUD)
-  const handleCreateTransaction = (newTx: Omit<Transaksjon, 'transaksjon_id'>) => {
-    const nextId = transaksjoner.length > 0 
-      ? Math.max(...transaksjoner.map((t) => t.transaksjon_id)) + 1 
-      : 1;
+  const handleCreateTransaction = async (newTx: Omit<Transaksjon, 'transaksjon_id'>) => {
+    const created = await createTransaction(newTx);
 
-    const created: Transaksjon = {
-      transaksjon_id: nextId,
-      ...newTx,
-    };
-
-    setTransaksjoner([created, ...transaksjoner]);
+    setTransaksjoner((previous) => [created, ...previous]);
 
     // Oppdater kontoens saldo i sanntid
     const kat = kategorier.find((k) => k.kategori_id === newTx.kategori_id);
@@ -104,11 +120,18 @@ export function App() {
   };
 
   // Håndter sletting av transaksjon (Delete CRUD)
-  const handleDeleteTransaction = (id: number) => {
+  const handleDeleteTransaction = async (id: number) => {
     const tx = transaksjoner.find((t) => t.transaksjon_id === id);
     if (!tx) return;
 
     if (window.confirm(`Er du sikker på at du vil slette transaksjonen "${tx.beskrivelse}"?`)) {
+      try {
+        await deleteTransaction(id);
+      } catch (error) {
+        window.alert(error instanceof Error ? error.message : 'Kunne ikke slette transaksjonen.');
+        return;
+      }
+
       setTransaksjoner((prev) => prev.filter((t) => t.transaksjon_id !== id));
       
       // Tilbakestill konto saldo
@@ -135,7 +158,7 @@ export function App() {
 
 
   const brukerKontoer = kontoer.filter(
-    (konto) => konto.bruker_id === currentBruker.bruker_id
+    (konto) => konto.bruker_id === currentBruker?.bruker_id
   );
 
   const brukerKontoIder = new Set(
@@ -147,11 +170,11 @@ export function App() {
   );
 
   const brukerBudsjetter = enrichedBudsjetter.filter(
-    (budsjett) => budsjett.bruker_id === currentBruker.bruker_id
+    (budsjett) => budsjett.bruker_id === currentBruker?.bruker_id
   );
 
   const brukerSparemaal = sparemaal.filter(
-    (maal) => maal.bruker_id === currentBruker.bruker_id
+    (maal) => maal.bruker_id === currentBruker?.bruker_id
   );
 const hovedkonto =
   brukerKontoer.find((konto) =>
@@ -160,6 +183,28 @@ const hovedkonto =
 
 const totalTilgjengelig = hovedkonto?.saldo ?? 0;
 const selectedMonth = '2026-10';
+
+if (isLoading) {
+  return <div className="p-10 text-center text-slate-600">Kobler til PostgreSQL og laster data …</div>;
+}
+
+if (loadError || !currentBruker) {
+  return (
+    <main className="mx-auto mt-16 max-w-xl rounded-2xl border border-amber-200 bg-white p-8 text-center shadow-sm">
+      <h1 className="text-xl font-bold text-slate-900">Kan ikke laste SaldoFlow-data</h1>
+      <p className="mt-3 text-sm text-slate-600">
+        {loadError || 'Fant ingen brukere i databasen. Legg inn minst én rad i tabellen bruker.'}
+      </p>
+      <button
+        type="button"
+        onClick={() => void loadDatabaseData()}
+        className="mt-5 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700"
+      >
+        Prøv igjen
+      </button>
+    </main>
+  );
+}
 
 return (
     <div className="min-h-screen flex flex-col bg-[#f8fafc] text-slate-800">

@@ -5,7 +5,7 @@ import type { Kategori, Konto, Transaksjon } from '../../types/database';
 interface NewTransactionModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (newTx: Omit<Transaksjon, 'transaksjon_id'>) => void;
+  onSave: (newTx: Omit<Transaksjon, 'transaksjon_id'>) => void | Promise<void>;
   kontoer: Konto[];
   kategorier: Kategori[];
 }
@@ -26,6 +26,7 @@ export function NewTransactionModal({
     () => new Date().toLocaleDateString('sv-SE')
   );
   const [error, setError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   const filteredKategorier = kategorier.filter(
     (kategori) => kategori.type === txnType
@@ -48,7 +49,7 @@ export function NewTransactionModal({
     setError('');
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
 
@@ -92,15 +93,21 @@ export function NewTransactionModal({
       return;
     }
 
-    onSave({
-      konto_id: valgtKonto.konto_id,
-      kategori_id: valgtKategori.kategori_id,
-      belop: parsedBelop,
-      dato,
-      beskrivelse: beskrivelse.trim(),
-    });
-
-    closeModal();
+    setIsSaving(true);
+    try {
+      await onSave({
+        konto_id: valgtKonto.konto_id,
+        kategori_id: valgtKategori.kategori_id,
+        belop: parsedBelop,
+        dato,
+        beskrivelse: beskrivelse.trim(),
+      });
+      closeModal();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Kunne ikke lagre transaksjonen.');
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   if (!isOpen) return null;
@@ -129,6 +136,7 @@ export function NewTransactionModal({
           <button
             type="button"
             onClick={closeModal}
+            disabled={isSaving}
             aria-label="Lukk"
             className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
           >
@@ -300,6 +308,7 @@ export function NewTransactionModal({
             <button
               type="button"
               onClick={closeModal}
+              disabled={isSaving}
               className="rounded-lg px-4 py-2 text-sm text-slate-600 hover:bg-slate-100"
             >
               Avbryt
@@ -307,10 +316,11 @@ export function NewTransactionModal({
 
             <button
               type="submit"
-              className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700"
+              disabled={isSaving}
+              className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-wait disabled:opacity-60"
             >
               <Check className="h-4 w-4" />
-              Lagre
+              {isSaving ? 'Lagrer …' : 'Lagre'}
             </button>
           </div>
         </form>

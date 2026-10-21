@@ -46,15 +46,35 @@ Installer alle nødvendige pakker definert i [package.json](package.json):
 ```bash
 npm install
 ```
-Dette laster ned React 19, TypeScript, Vite, Tailwind CSS og ikonpakken Lucide React inn i mappen `node_modules`.
+Dette installerer frontend-avhengighetene og Express/PostgreSQL API-et.
 
-### Steg 3: Start lokal utviklingsserver
-Start Vite-utviklingsserveren med:
+### Steg 3: Konfigurer lokal PostgreSQL
+Kopier `.env.example` til `.env`. Behold databaseinnstillingene nedenfor hvis de stemmer med PostgreSQL-oppsettet ditt, og fyll inn PostgreSQL-passordet lokalt:
+
+```env
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_NAME=økonomi
+DB_USER=postgres
+DB_PASSWORD=ditt-lokale-passord
+DB_SSL=false
+API_PORT=3001
+```
+
+`.env` er ignorert av Git. Ikke del eller commit denne filen. Kontroller også at PostgreSQL-tjenesten kjører, og at de seks tabellene finnes i databasen. Appen trenger rader i `bruker`, `kategori` og `konto` for å kunne vise og registrere data. Bruk SQL-fanen i appens databasevisning eller Query Tool i pgAdmin for å håndtere skjema/data.
+
+Hvis tabellene er tomme og du vil bruke demo-innholdet, kjør `npm run db:seed`. Kommandoen kan kjøres flere ganger uten å legge inn de samme demo-postene på nytt.
+
+API-et oppdaterer `konto.saldo` i samme database-transaksjon som en ny transaksjon, og reverserer beløpet ved sletting. Ikke legg til en egen saldo-trigger samtidig, ellers kan saldoen bli oppdatert to ganger.
+
+### Steg 4: Start API og frontend
+Start begge tjenestene sammen:
 ```bash
 npm run dev
 ```
+Dette starter Express API på port 3001 og Vite på port 3000. API-status kan kontrolleres på `http://127.0.0.1:3001/api/health`.
 
-### Steg 4: Åpne applikasjonen
+### Steg 5: Åpne applikasjonen
 Etter at serveren har startet, åpner du nettleseren på:
 ```text
 http://localhost:3000
@@ -191,7 +211,9 @@ git push
 
 ## Skript og Nyttige Kommandoer
 
-- `npm run dev`: Starter lokal utviklingsserver med hurtigoppdatering (port 3000).
+- `npm run dev`: Starter Express API og Vite-utviklingsserver sammen (port 3001 og 3000).
+- `npm run dev:server`: Starter bare Express API-et.
+- `npm run dev:client`: Starter bare Vite.
 - `npm run build`: Kjører TypeScript-typekontroll og bygger applikasjonen for produksjon.
 - `npm run preview`: Forhåndsviser det ferdige produksjonsbygget lokalt.
 
@@ -200,6 +222,8 @@ git push
 ## Databasestruktur (PostgreSQL / pgAdmin 4)
 Systemet er strukturert i henhold til ER-modellen i prosjektdokumentet med 6 tabeller:
 
+Steg-for-steg oppsett for lokal PostgreSQL finnes i [docs/lokal-postgresql-oppsett.md](docs/lokal-postgresql-oppsett.md). Det kanoniske databaseskjemaet ligger i [database/schema.sql](database/schema.sql).
+
 1. `bruker` (`bruker_id`, `navn`, `epost`)
 2. `konto` (`konto_id`, `bruker_id`, `kontonavn`, `kontotype`, `saldo`)
 3. `kategori` (`kategori_id`, `navn`, `type` ['inntekt', 'utgift'])
@@ -207,7 +231,7 @@ Systemet er strukturert i henhold til ER-modellen i prosjektdokumentet med 6 tab
 5. `budsjett` (`budsjett_id`, `bruker_id`, `kategori_id`, `belopsgrense`, `maaned`)
 6. `sparemaal` (`sparemaal_id`, `bruker_id`, `navn`, `maalbelop`, `oppspart_belop`)
 
-SQL-oppsett og tabellskript finnes tilgjengelig direkte i applikasjonens innebygde databasevisning.
+SQL-oppsett og tabellskript finnes tilgjengelig direkte i applikasjonens innebygde databasevisning. Frontend går via Express API-et i `server/index.js`; kun API-et kobler til PostgreSQL og leser passordet fra `.env`.
 
 ---
 

@@ -104,7 +104,7 @@ export function Navbar({
                 !isEmptyMode ? 'bg-white font-semibold text-slate-900' : 'text-slate-600'
               }`}
             >
-              Eksempeldata
+              Database-data
             </button>
             <button
               type="button"
