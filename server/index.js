@@ -1,3 +1,4 @@
+
 import 'dotenv/config';
 import express from 'express';
 import pg from 'pg';
@@ -6,11 +7,25 @@ const { Pool } = pg;
 const app = express();
 const port = Number(process.env.API_PORT ?? 3001);
 
-const requiredSettings = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'];
-const missingSettings = requiredSettings.filter((key) => !process.env[key]);
+// --------------------------------------------------
+// 1. DATABASEKONFIGURASJON
+// --------------------------------------------------
+
+const requiredSettings = [
+  'DB_HOST',
+  'DB_NAME',
+  'DB_USER',
+  'DB_PASSWORD'
+];
+
+const missingSettings = requiredSettings.filter(
+  (key) => !process.env[key]
+);
 
 if (missingSettings.length > 0) {
-  console.error(`Mangler miljøvariabler i .env: ${missingSettings.join(', ')}`);
+  console.error(
+    `Mangler miljøvariabler i .env: ${missingSettings.join(', ')}`
+  );
   process.exit(1);
 }
 
@@ -20,149 +35,507 @@ const pool = new Pool({
   database: process.env.DB_NAME,
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
-  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+  ssl: process.env.DB_SSL === 'true'
+    ? { rejectUnauthorized: false }
+    : false,
 });
 
 app.use(express.json());
 
-const asyncHandler = (handler) => (request, response, next) => {
-  Promise.resolve(handler(request, response, next)).catch(next);
+// Sender asynkrone feil videre til Express
+const asyncHandler = (handler) => (req, res, next) => {
+  Promise.resolve(handler(req, res, next)).catch(next);
 };
 
-app.get('/api/health', asyncHandler(async (_request, response, next) => {
-  try {
-    await pool.query('SELECT 1');
-    response.json({ status: 'ok' });
-  } catch (error) {
-    next(error);
+// --------------------------------------------------
+// 2. HJELPEFUNKSJONER FOR VALIDERING
+// --------------------------------------------------
+
+function isPositiveInteger(value) {
+  return Number.isInteger(value) && value > 0;
+}
+
+function isValidDate(value) {
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value)
+  ) {
+    return false;
   }
-}));
 
-app.get('/api/initial-data', asyncHandler(async (_request, response, next) => {
-  try {
-    const [users, accounts, categories, transactions, budgets, savingsGoals] = await Promise.all([
-      pool.query('SELECT bruker_id, navn, epost FROM bruker ORDER BY bruker_id'),
-      pool.query('SELECT konto_id, bruker_id, kontonavn, kontotype, saldo FROM konto ORDER BY konto_id'),
-      pool.query('SELECT kategori_id, navn, type FROM kategori ORDER BY kategori_id'),
-      pool.query("SELECT transaksjon_id, konto_id, kategori_id, belop, to_char(dato, 'YYYY-MM-DD') AS dato, beskrivelse FROM transaksjon ORDER BY dato DESC, transaksjon_id DESC"),
-      pool.query("SELECT budsjett_id, bruker_id, kategori_id, belopsgrense, to_char(maaned, 'YYYY-MM-DD') AS maaned FROM budsjett ORDER BY maaned DESC, budsjett_id"),
-      pool.query('SELECT maal_id AS sparemaal_id, bruker_id, navn, maalbelop, naavaerende_belop AS oppspart_belop FROM sparemaal ORDER BY maal_id'),
-    ]);
+  const parsed = new Date(`${value}T00:00:00Z`);
 
-    response.json({
-      brukere: users.rows,
-      kontoer: accounts.rows.map((row) => ({ ...row, saldo: Number(row.saldo) })),
-      kategorier: categories.rows.map((row) => ({ ...row, type: String(row.type).toLowerCase() })),
-      transaksjoner: transactions.rows.map((row) => ({ ...row, belop: Number(row.belop) })),
-      budsjetter: budgets.rows.map((row) => ({ ...row, belopsgrense: Number(row.belopsgrense) })),
-      sparemaal: savingsGoals.rows.map((row) => ({
-        ...row,
-        maalbelop: Number(row.maalbelop),
-        oppspart_belop: Number(row.oppspart_belop),
-      })),
-    });
-  } catch (error) {
-    next(error);
-  }
-}));
+  return (
+    Number.isFinite(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
 
-app.post('/api/transaksjoner', asyncHandler(async (request, response, next) => {
-  const { konto_id, kategori_id, belop, dato, beskrivelse } = request.body ?? {};
+function validateTransaction(body) {
+  const { konto_id, kategori_id, belop, dato, beskrivelse } = body ?? {};
+
+  const kontoId = Number(konto_id);
+  const kategoriId = Number(kategori_id);
   const amount = Number(belop);
-  const accountId = Number(konto_id);
-  const categoryId = Number(kategori_id);
 
-  if (!Number.isInteger(accountId) || !Number.isInteger(categoryId)
-      || !Number.isFinite(amount) || amount <= 0
-      || !/^\d{4}-\d{2}-\d{2}$/.test(dato ?? '')
-      || typeof beskrivelse !== 'string' || !beskrivelse.trim()) {
-    return response.status(400).json({ error: 'Ugyldige eller manglende transaksjonsfelter.' });
+  if (
+    !isPositiveInteger(kontoId) ||
+    !isPositiveInteger(kategoriId)
+  ) {
+    return {
+      error: 'Ugyldig konto eller kategori.'
+    };
   }
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return {
+      error: 'Beløpet må være større enn 0.'
+    };
+  }
+
+  if (!isValidDate(dato)) {
+    return {
+      error: 'Dato må være en gyldig dato i formatet ÅÅÅÅ-MM-DD.'
+    };
+  }
+
+  if (
+    typeof beskrivelse !== 'string' ||
+    !beskrivelse.trim()
+  ) {
+    return {
+      error: 'Beskrivelse kan ikke være tom.'
+    };
+  }
+
+  return {
+    data: {
+      kontoId,
+      kategoriId,
+      amount,
+      dato,
+      beskrivelse: beskrivelse.trim()
+    }
+  };
+}
+
+// --------------------------------------------------
+// 3. HELSESJEKK AV DATABASE
+// GET /api/health
+// --------------------------------------------------
+
+app.get('/api/health', asyncHandler(async (_req, res) => {
+  await pool.query('SELECT 1');
+
+  res.json({
+    status: 'ok'
+  });
+}));
+
+// --------------------------------------------------
+// 4. HENT DATA TIL FRONTEND
+// GET /api/initial-data
+// --------------------------------------------------
+
+app.get('/api/initial-data', asyncHandler(async (_req, res) => {
+  const [
+    users,
+    accounts,
+    categories,
+    transactions,
+    budgets,
+    savingsGoals
+  ] = await Promise.all([
+    pool.query(
+      'SELECT bruker_id, navn, epost FROM bruker ORDER BY bruker_id'
+    ),
+
+    pool.query(
+      'SELECT konto_id, bruker_id, kontonavn, kontotype, saldo FROM konto ORDER BY konto_id'
+    ),
+
+    pool.query(
+      'SELECT kategori_id, navn, type FROM kategori ORDER BY kategori_id'
+    ),
+
+    pool.query(`
+      SELECT
+        transaksjon_id,
+        konto_id,
+        kategori_id,
+        belop,
+        to_char(dato, 'YYYY-MM-DD') AS dato,
+        beskrivelse
+      FROM transaksjon
+      ORDER BY dato DESC, transaksjon_id DESC
+    `),
+
+    pool.query(`
+      SELECT
+        budsjett_id,
+        bruker_id,
+        kategori_id,
+        belopsgrense,
+        to_char(maaned, 'YYYY-MM-DD') AS maaned
+      FROM budsjett
+      ORDER BY maaned DESC, budsjett_id
+    `),
+
+    pool.query(`
+      SELECT
+        maal_id AS sparemaal_id,
+        bruker_id,
+        navn,
+        maalbelop,
+        naavaerende_belop AS oppspart_belop
+      FROM sparemaal
+      ORDER BY maal_id
+    `)
+  ]);
+
+  res.json({
+    brukere: users.rows,
+
+    kontoer: accounts.rows.map((row) => ({
+      ...row,
+      saldo: Number(row.saldo)
+    })),
+
+    kategorier: categories.rows.map((row) => ({
+      ...row,
+      type: String(row.type).toLowerCase()
+    })),
+
+    transaksjoner: transactions.rows.map((row) => ({
+      ...row,
+      belop: Number(row.belop)
+    })),
+
+    budsjetter: budgets.rows.map((row) => ({
+      ...row,
+      belopsgrense: Number(row.belopsgrense)
+    })),
+
+    sparemaal: savingsGoals.rows.map((row) => ({
+      ...row,
+      maalbelop: Number(row.maalbelop),
+      oppspart_belop: Number(row.oppspart_belop)
+    }))
+  });
+}));
+
+// --------------------------------------------------
+// 5. OPPRETT TRANSAKSJON
+// POST /api/transaksjoner
+// --------------------------------------------------
+
+app.post('/api/transaksjoner', asyncHandler(async (req, res, next) => {
+  const validation = validateTransaction(req.body);
+
+  if (validation.error) {
+    return res.status(400).json({
+      error: validation.error
+    });
+  }
+
+  const {
+    kontoId,
+    kategoriId,
+    amount,
+    dato,
+    beskrivelse
+  } = validation.data;
 
   const client = await pool.connect();
+
   try {
     await client.query('BEGIN');
+
     const inserted = await client.query(
-      `INSERT INTO transaksjon (konto_id, kategori_id, belop, dato, beskrivelse, type)
-       VALUES ($1, $2, $3, $4, $5, (
-         SELECT upper(type::text)::transaksjon_type FROM kategori WHERE kategori_id = $2
-       ))
-       RETURNING transaksjon_id, konto_id, kategori_id, belop, dato, beskrivelse`,
-      [accountId, categoryId, amount, dato, beskrivelse.trim()],
+      `
+      INSERT INTO transaksjon (
+        konto_id,
+        kategori_id,
+        belop,
+        dato,
+        beskrivelse,
+        type
+      )
+      VALUES (
+        $1,
+        $2,
+        $3,
+        $4,
+        $5,
+        (
+          SELECT upper(type::text)::transaksjon_type
+          FROM kategori
+          WHERE kategori_id = $2
+        )
+      )
+  RETURNING
+  transaksjon_id,
+  konto_id,
+  kategori_id,
+  belop,
+  to_char(dato, 'YYYY-MM-DD') AS dato,
+  beskrivelse
+      `,
+      [kontoId, kategoriId, amount, dato, beskrivelse]
     );
+
+    // Manuell saldooppdatering.
+    // Må fjernes dersom dere senere bruker saldo-trigger.
     await client.query(
-      `UPDATE konto
-      SET saldo = saldo + CASE WHEN kategori.type = 'UTGIFT' THEN -($1::numeric) ELSE $1::numeric END
-       FROM kategori
-       WHERE konto.konto_id = $2 AND kategori.kategori_id = $3`,
-      [amount, accountId, categoryId],
+      `
+      UPDATE konto
+      SET saldo = saldo +
+        CASE
+          WHEN kategori.type = 'UTGIFT'
+            THEN -($1::numeric)
+          ELSE $1::numeric
+        END
+      FROM kategori
+      WHERE konto.konto_id = $2
+        AND kategori.kategori_id = $3
+      `,
+      [inserted.rows[0].belop, kontoId, kategoriId]
     );
+
     await client.query('COMMIT');
-    response.status(201).json({ ...inserted.rows[0], belop: Number(inserted.rows[0].belop) });
+
+    res.status(201).json({
+      ...inserted.rows[0],
+      belop: Number(inserted.rows[0].belop)
+    });
+
   } catch (error) {
     await client.query('ROLLBACK');
     next(error);
+
   } finally {
     client.release();
   }
 }));
 
-app.delete('/api/transaksjoner/:id', asyncHandler(async (request, response, next) => {
-  const transactionId = Number(request.params.id);
-  if (!Number.isInteger(transactionId) || transactionId <= 0) {
-    return response.status(400).json({ error: 'Ugyldig transaksjons-ID.' });
+// --------------------------------------------------
+// 6. REDIGER TRANSAKSJON
+// PUT /api/transaksjoner/:id
+// --------------------------------------------------
+
+app.put('/api/transaksjoner/:id', asyncHandler(async (req, res) => {
+  const transaksjonId = Number(req.params.id);
+
+  if (!isPositiveInteger(transaksjonId)) {
+    return res.status(400).json({ error: 'Ugyldig transaksjons-ID.' });
+  }
+
+  const validation = validateTransaction(req.body);
+  if (validation.error) {
+    return res.status(400).json({ error: validation.error });
+  }
+
+  const { kontoId, kategoriId, amount, dato, beskrivelse } = validation.data;
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    // L?s transaksjonen mot samtidig redigering eller sletting.
+    const found = await client.query(
+      `SELECT konto_id, belop, type
+       FROM transaksjon WHERE transaksjon_id = $1 FOR UPDATE`,
+      [transaksjonId]
+    );
+    if (found.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Transaksjonen finnes ikke.' });
+    }
+    const previous = found.rows[0];
+
+    // L?s begge kontoene i fast rekkef?lge ogs? ved flytting mellom kontoer.
+    const accounts = await client.query(
+      `SELECT konto_id FROM konto
+       WHERE konto_id IN ($1, $2) ORDER BY konto_id FOR UPDATE`,
+      [previous.konto_id, kontoId]
+    );
+    if (!accounts.rows.some((row) => Number(row.konto_id) === kontoId)) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Kontoen finnes ikke.' });
+    }
+
+    const category = await client.query(
+      'SELECT type FROM kategori WHERE kategori_id = $1 FOR SHARE',
+      [kategoriId]
+    );
+    if (category.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Kategorien finnes ikke.' });
+    }
+
+    const updated = await client.query(
+      `UPDATE transaksjon
+       SET konto_id = $1, kategori_id = $2, belop = $3, dato = $4,
+           beskrivelse = $5, type = $6
+       WHERE transaksjon_id = $7
+       RETURNING transaksjon_id, konto_id, kategori_id, belop,
+                 to_char(dato, 'YYYY-MM-DD') AS dato, beskrivelse`,
+      [kontoId, kategoriId, amount, dato, beskrivelse,
+        category.rows[0].type, transaksjonId]
+    );
+
+    // Reverser gammel saldoeffekt og legg til den lagrede, avrundede verdien.
+    // M? fjernes dersom saldooppdatering senere h?ndteres av triggere.
+    await client.query(
+      `UPDATE konto SET saldo = saldo +
+         CASE WHEN $1 = 'UTGIFT' THEN $2::numeric ELSE -($2::numeric) END
+       WHERE konto_id = $3`,
+      [previous.type, previous.belop, previous.konto_id]
+    );
+    await client.query(
+      `UPDATE konto SET saldo = saldo +
+         CASE WHEN $1 = 'UTGIFT' THEN -($2::numeric) ELSE $2::numeric END
+       WHERE konto_id = $3`,
+      [category.rows[0].type, updated.rows[0].belop, kontoId]
+    );
+
+    await client.query('COMMIT');
+    res.json({ ...updated.rows[0], belop: Number(updated.rows[0].belop) });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
+// --------------------------------------------------
+// 7. SLETT TRANSAKSJON
+// DELETE /api/transaksjoner/:id
+// --------------------------------------------------
+
+app.delete('/api/transaksjoner/:id', asyncHandler(async (req, res, next) => {
+  const transactionId = Number(req.params.id);
+
+  if (!isPositiveInteger(transactionId)) {
+    return res.status(400).json({
+      error: 'Ugyldig transaksjons-ID.'
+    });
   }
 
   const client = await pool.connect();
+
   try {
     await client.query('BEGIN');
+
     const found = await client.query(
-      `SELECT t.konto_id, t.kategori_id, t.belop, k.type AS kategori_type
-       FROM transaksjon t
-       JOIN kategori k ON k.kategori_id = t.kategori_id
-       WHERE t.transaksjon_id = $1
-       FOR UPDATE OF t`,
-      [transactionId],
+      `
+      SELECT
+        t.konto_id,
+        t.kategori_id,
+        t.belop,
+        t.type AS kategori_type
+      FROM transaksjon t
+      JOIN kategori k
+        ON k.kategori_id = t.kategori_id
+      WHERE t.transaksjon_id = $1
+      FOR UPDATE OF t
+      `,
+      [transactionId]
     );
 
     if (found.rowCount === 0) {
       await client.query('ROLLBACK');
-      return response.status(404).json({ error: 'Transaksjonen finnes ikke.' });
+
+      return res.status(404).json({
+        error: 'Transaksjonen finnes ikke.'
+      });
     }
 
     const transaction = found.rows[0];
+
+    // Tilbakestill saldo før sletting.
+    // Må fjernes dersom dere senere bruker saldo-trigger.
     await client.query(
-      `UPDATE konto
-      SET saldo = saldo + CASE WHEN $1 = 'UTGIFT' THEN $2::numeric ELSE -($2::numeric) END
-       WHERE konto_id = $3`,
-      [transaction.kategori_type, transaction.belop, transaction.konto_id],
+      `
+      UPDATE konto
+      SET saldo = saldo +
+        CASE
+          WHEN $1 = 'UTGIFT'
+            THEN $2::numeric
+          ELSE -($2::numeric)
+        END
+      WHERE konto_id = $3
+      `,
+      [
+        transaction.kategori_type,
+        transaction.belop,
+        transaction.konto_id
+      ]
     );
-    await client.query('DELETE FROM transaksjon WHERE transaksjon_id = $1', [transactionId]);
+
+    await client.query(
+      `
+      DELETE FROM transaksjon
+      WHERE transaksjon_id = $1
+      `,
+      [transactionId]
+    );
+
     await client.query('COMMIT');
-    response.status(204).end();
+
+    res.status(204).end();
+
   } catch (error) {
     await client.query('ROLLBACK');
     next(error);
+
   } finally {
     client.release();
   }
 }));
 
-app.use((error, _request, response, _next) => {
-  console.error('API/database request failed:', error.message);
+// --------------------------------------------------
+// 8. GLOBAL FEILHÅNDTERING
+// --------------------------------------------------
+
+app.use((error, _req, res, _next) => {
+  console.error(
+    'API/database request failed:',
+    error.message
+  );
+
   if (error.code === '23503') {
-    return response.status(400).json({ error: 'Kontoen eller kategorien finnes ikke i databasen.' });
+    return res.status(400).json({
+      error: 'Kontoen eller kategorien finnes ikke i databasen.'
+    });
   }
-  if (error.code === '42P01' || error.code === '42703') {
-    return response.status(500).json({ error: 'Databaseskjemaet mangler forventede tabeller eller kolonner. Kontroller SQL-oppsettet.' });
+
+  if (
+    error.code === '42P01' ||
+    error.code === '42703'
+  ) {
+    return res.status(500).json({
+      error: 'Databaseskjemaet mangler forventede tabeller eller kolonner. Kontroller SQL-oppsettet.'
+    });
   }
-  response.status(500).json({ error: 'Databaseforespørselen feilet. Kontroller PostgreSQL-tilkoblingen og serverloggen.' });
+
+  res.status(500).json({
+    error: 'Databaseforespørselen feilet. Kontroller PostgreSQL-tilkoblingen og serverloggen.'
+  });
 });
+
+// --------------------------------------------------
+// 9. START SERVEREN
+// --------------------------------------------------
 
 const server = app.listen(port, '127.0.0.1', () => {
-  console.log(`SaldoFlow API lytter på http://127.0.0.1:${port}`);
+  console.log(
+    `SaldoFlow API lytter på http://127.0.0.1:${port}`
+  );
 });
 
+// Avslutt server og databasekoblinger på en ryddig måte
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     server.close(() => {
