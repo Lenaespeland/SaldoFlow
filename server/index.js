@@ -225,6 +225,174 @@ app.get('/api/initial-data', asyncHandler(async (_req, res) => {
 }));
 
 // --------------------------------------------------
+// RAPPORT: MÅNEDSOVERSIKT
+// GET /api/rapporter/maanedsoversikt
+// --------------------------------------------------
+
+app.get('/api/rapporter/maanedsoversikt', asyncHandler(async (req, res) => {
+  const { brukerId, maaned } = req.query;
+
+
+ // Kontroller bruker-ID
+if (!isPositiveInteger(Number(brukerId))) {
+  return res.status(400).json({
+    error: 'Ugyldig bruker-ID'
+  });
+}
+  // Kontroller måned (YYYY-MM)
+  if (typeof maaned !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(maaned)) {
+    return res.status(400).json({
+      error: 'Ugyldig måned. Bruk YYYY-MM'
+    });
+  }
+
+  // Danielas SQL-spørring, tilpasset parametere
+  const sql = `
+    SELECT
+      COALESCE(SUM(t.belop) FILTER (WHERE t.type = 'INNTEKT'), 0) AS inntekter,
+      COALESCE(SUM(t.belop) FILTER (WHERE t.type = 'UTGIFT'), 0) AS utgifter
+    FROM transaksjon t
+    JOIN konto k ON k.konto_id = t.konto_id
+    WHERE k.bruker_id = $1
+      AND t.dato >= $2::date
+      AND t.dato < ($2::date + INTERVAL '1 month')
+  `;
+
+  const result = await pool.query(sql, [
+    Number(brukerId),
+    `${maaned}-01`
+  ]);
+
+  // Send resultatet til frontend som JSON
+  res.json({
+    inntekter: Number(result.rows[0].inntekter),
+    utgifter: Number(result.rows[0].utgifter)
+  });
+}));
+
+ // --------------------------------------------------
+ // RAPPORT 4: SPAREMÅL
+ // GET /api/rapporter/sparemaal
+ // --------------------------------------------------
+
+ app.get('/api/rapporter/sparemaal', asyncHandler(async (req, res) => {
+   const { brukerId } = req.query;
+
+   // Kontroller bruker-ID
+   if (!isPositiveInteger(Number(brukerId))) {
+     return res.status(400).json({
+       error: 'Ugyldig bruker-ID'
+     });
+   }
+
+   // Hent sparemålene til brukeren
+   const sql = `
+     SELECT
+       navn,
+       naavaerende_belop,
+       maalbelop,
+       ROUND(
+         naavaerende_belop / NULLIF(maalbelop, 0) * 100,
+         1
+       ) AS prosent
+     FROM sparemaal
+     WHERE bruker_id = $1
+     ORDER BY maal_id
+   `;
+
+   const result = await pool.query(sql, [
+     Number(brukerId)
+   ]);
+
+   // Returner sparemålene som JSON
+   res.json(result.rows.map((row) => ({
+     navn: row.navn,
+     oppspart: Number(row.naavaerende_belop),
+     maalbelop: Number(row.maalbelop),
+     prosent: row.prosent === null ? null : Number(row.prosent)
+   })));
+ }));
+
+
+ // --------------------------------------------------
+ // RAPPORT 5: SALDOOVERSIKT
+ // GET /api/rapporter/saldo
+ // --------------------------------------------------
+
+ app.get('/api/rapporter/saldo', asyncHandler(async (req, res) => {
+   const { brukerId } = req.query;
+
+   // Kontroller bruker-ID
+   if (!isPositiveInteger(Number(brukerId))) {
+     return res.status(400).json({
+       error: 'Ugyldig bruker-ID'
+     });
+   }
+
+   // Beregn samlet saldo og saldo på hovedkonto
+   const sql = `
+     SELECT
+       COALESCE(SUM(saldo), 0) AS samlet_saldo,
+       COALESCE(
+         SUM(saldo) FILTER (WHERE kontotype = 'Brukskonto'),
+         0
+       ) AS disponibel_saldo
+     FROM konto
+     WHERE bruker_id = $1
+   `;
+
+   const result = await pool.query(sql, [
+     Number(brukerId)
+   ]);
+
+   res.json({
+     samletSaldo: Number(result.rows[0].samlet_saldo),
+     disponibelSaldo: Number(result.rows[0].disponibel_saldo)
+   });
+ }));
+
+
+ // --------------------------------------------------
+ // RAPPORT 6: KONTOOVERSIKT
+ // GET /api/rapporter/kontoer
+ // --------------------------------------------------
+
+ app.get('/api/rapporter/kontoer', asyncHandler(async (req, res) => {
+   const { brukerId } = req.query;
+
+   // Kontroller bruker-ID
+   if (!isPositiveInteger(Number(brukerId))) {
+     return res.status(400).json({
+       error: 'Ugyldig bruker-ID'
+     });
+   }
+
+   // Hent alle kontoene til brukeren
+   const sql = `
+     SELECT
+       konto_id,
+       kontonavn,
+       kontotype,
+       saldo
+     FROM konto
+     WHERE bruker_id = $1
+     ORDER BY konto_id
+   `;
+
+   const result = await pool.query(sql, [
+     Number(brukerId)
+   ]);
+
+   // Returner kontoene som JSON
+   res.json(result.rows.map((row) => ({
+     kontoId: row.konto_id,
+     kontonavn: row.kontonavn,
+     kontotype: row.kontotype,
+     saldo: Number(row.saldo)
+   })));
+ }));
+
+// --------------------------------------------------
 // 5. OPPRETT TRANSAKSJON
 // POST /api/transaksjoner
 // --------------------------------------------------
