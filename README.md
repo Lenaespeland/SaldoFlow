@@ -5,11 +5,11 @@ En oversiktlig studentøkonomi-applikasjon utviklet for emnet DAT2000 (Gruppe 2,
 ---
 
 ## Prosjektdeltakere (Gruppe 2)
-- Lena Espeland (284862) – Prosjektleder og dokumentansvarlig
-- Emilie Henanger Vassnes (285262) – Databasedesign og ER-modell
-- Mathias Sørhaug (162806) – Databasedesign og PostgreSQL
-- Daniela Alexandra Milano Bonillo (286293) – Funksjonalitet og CRUD-operasjoner
-- Tetiana Sobystianska (284868) – Prosjektplan og tidslinje
+- Lena Espeland (284862) 
+- Emilie Henanger Vassnes (285262) 
+- Mathias Sørhaug (162806) 
+- Daniela Alexandra Milano Bonillo (286293) 
+- Tetiana Sobystianska (284868) 
 
 ---
 
